@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Robot Görsel Takip</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; background: #121212; color: white; margin: 0; padding: 15px; }
+    canvas { border: 2px solid #00e5ff; border-radius: 8px; max-width: 100%; }
+    #bilgi { font-size: 20px; margin-top: 15px; font-weight: bold; color: #00e5ff; }
+  </style>
+</head>
+<body>
+  <h2>Modül D: Kamera Takip Testi</h2>
+  <!-- Kamera görüntüsü gizli video etiketine akar, biz onu canvas'ta işleriz -->
+  <video id="kamera" autoplay playsinline style="display:none;"></video>
+  <canvas id="tuval" width="320" height="240"></canvas>
+  <div id="bilgi">Kamera başlatılıyor...</div>
+
+  <script src="vision.js"></script>
+</body>
+</html>
