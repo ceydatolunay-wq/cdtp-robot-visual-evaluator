@@ -16,6 +16,6 @@ This module acts as an automated visual referee using a fixed smartphone camera 
 ## Current Status
 - [x] Project setup & initial camera stream
 - [x] Basic color-based object tracking prototype
-- [ ] Pixel-to-centimeter calibration & distance measurement (0.8–1.2 m)
+- [x] Pixel-to-centimeter calibration & distance measurement (0.8–1.2 m)
 - [ ] Medication box drop detection & charging station zone check
 - [ ] 1 Hz robot telemetry integration & automated report export
