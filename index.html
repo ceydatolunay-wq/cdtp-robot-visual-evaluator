@@ -7,15 +7,28 @@
   <style>
     body { font-family: sans-serif; text-align: center; background: #121212; color: white; margin: 0; padding: 15px; }
     canvas { border: 2px solid #00e5ff; border-radius: 8px; max-width: 100%; }
-    #bilgi { font-size: 20px; margin-top: 15px; font-weight: bold; color: #00e5ff; }
+    .panel { margin-top: 12px; padding: 10px; background: #1e1e1e; border-radius: 8px; }
+    #bilgi { font-size: 18px; font-weight: bold; color: #00e5ff; margin-bottom: 6px; }
+    #mesafeBilgi { font-size: 22px; font-weight: bold; color: #ffeb3b; }
+    #durumBilgi { font-size: 16px; margin-top: 5px; color: #ccc; }
+    button {
+      margin-top: 12px; padding: 12px 24px; font-size: 16px; font-weight: bold;
+      background: #00e5ff; color: #000; border: none; border-radius: 6px; cursor: pointer;
+    }
+    button:active { background: #00b8d4; }
   </style>
 </head>
 <body>
-  <h2>Modül D: Kamera Takip Testi</h2>
-  <!-- Kamera görüntüsü gizli video etiketine akar, biz onu canvas'ta işleriz -->
+  <h2>Modül D: Mesafe ve Yön Takibi</h2>
   <video id="kamera" autoplay playsinline style="display:none;"></video>
   <canvas id="tuval" width="320" height="240"></canvas>
-  <div id="bilgi">Kamera başlatılıyor...</div>
+
+  <div class="panel">
+    <div id="bilgi">Kamera başlatılıyor...</div>
+    <div id="mesafeBilgi">Mesafe: 0.0 cm</div>
+    <div id="durumBilgi">Durum: Bekliyor</div>
+    <button id="baslatBtn">Testi Başlat / Sıfırla</button>
+  </div>
 
   <script src="vision.js"></script>
 </body>
