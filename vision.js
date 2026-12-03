@@ -5,55 +5,76 @@ const ctx = canvas.getContext("2d", { willReadFrequently: true });
 const bilgi = document.getElementById("bilgi");
 const mesafeBilgi = document.getElementById("mesafeBilgi");
 const durumBilgi = document.getElementById("durumBilgi");
+const kutuBilgi = document.getElementById("kutuBilgi");
+const sarjBilgi = document.getElementById("sarjBilgi");
 const baslatBtn = document.getElementById("baslatBtn");
 
-const GERCEK_GENISLIK_CM = 8.5;
+const GERCEK_GENISLIK_CM = 8.5; // Mavi nesnenin gerçek genişliği (cm)
 
 let testAktif = false;
 let boyutAyarlandi = false;
 let baslangicX = null, baslangicY = null;
 let pikselPerCm = null;
 
+// İlaç kutusu paralel hareket ve düşme takibi
+let baslangicKutuFarkX = null;
+let baslangicKutuFarkY = null;
+let kutuDustu = false;
+
 let sonYonX = null;
 let sonYonZamani = 0;
 
-let anlikX = null, anlikY = null, anlikGenislikPx = null;
+// Anlık tespit edilen merkezler
+let anlikRobot = null, anlikGenislikPx = null;
+let anlikKutu = null;
 
-// 1. Kamerayı başlat (Event beklemeden doğrudan döngüye girer)
+// Kamerayı başlat
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then((stream) => {
     video.srcObject = stream;
     video.play();
-    bilgi.innerText = "Mavi nesneyi gösterip 'Testi Başlat'a bas.";
+    bilgi.innerText = "Mavi (robot) ve Kırmızı (kutu) gösterip başlat.";
     requestAnimationFrame(kareIsleme);
   })
   .catch((err) => {
     bilgi.innerText = "Kamera açılamadı: " + err.message;
   });
 
-// Testi Başlat / Sıfırla butonu
 baslatBtn.addEventListener("click", () => {
-  if (anlikX === null || anlikGenislikPx < 10) {
-    bilgi.innerText = "Önce kameraya mavi nesneyi göster!";
+  if (!anlikRobot || anlikGenislikPx < 10) {
+    bilgi.innerText = "Önce kameraya mavi nesneyi (robotu) göster!";
     return;
   }
-  baslangicX = anlikX;
-  baslangicY = anlikY;
-  sonYonX = anlikX;
+  baslangicX = anlikRobot.x;
+  baslangicY = anlikRobot.y;
+  sonYonX = anlikRobot.x;
   sonYonZamani = Date.now();
   pikselPerCm = anlikGenislikPx / GERCEK_GENISLIK_CM;
+
+  // Kutu başlangıçta görünüyorsa robota göre olan yerini hafızaya al
+  kutuDustu = false;
+  if (anlikKutu) {
+    baslangicKutuFarkX = anlikKutu.x - anlikRobot.x;
+    baslangicKutuFarkY = anlikKutu.y - anlikRobot.y;
+  } else {
+    baslangicKutuFarkX = null;
+    baslangicKutuFarkY = null;
+  }
+
   testAktif = true;
   bilgi.innerText = `Kalibre edildi (1 cm ≈ ${pikselPerCm.toFixed(1)} px)`;
 });
 
+function mesafeHesapla(x1, y1, x2, y2) {
+  return Math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2);
+}
+
 function kareIsleme() {
-  // Video henüz hazır değilse bir sonraki kareyi bekle
   if (video.readyState < 2) {
     requestAnimationFrame(kareIsleme);
     return;
   }
 
-  // İlk görüntü geldiğinde canvas oranını bir kez düzelt (Basıklığı çözer)
   if (!boyutAyarlandi && video.videoWidth > 0) {
     const oran = video.videoHeight / video.videoWidth;
     canvas.width = 320;
@@ -65,74 +86,153 @@ function kareIsleme() {
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const data = frame.data;
 
-  let maviSayisi = 0;
-  let minX = canvas.width, maxX = 0;
-  let minY = canvas.height, maxY = 0;
+  let mavi = { sayi: 0, minX: canvas.width, maxX: 0, minY: canvas.height, maxY: 0 };
+  let kirmizi = { sayi: 0, minX: canvas.width, maxX: 0, minY: canvas.height, maxY: 0 };
+  let yesil = { sayi: 0, minX: canvas.width, maxX: 0, minY: canvas.height, maxY: 0 };
 
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
 
-    if (b > 95 && b > r + 30 && b > g + 15) {
-      const pikselIndeksi = i / 4;
-      const x = pikselIndeksi % canvas.width;
-      const y = Math.floor(pikselIndeksi / canvas.width);
+    const idx = i / 4;
+    const x = idx % canvas.width;
+    const y = Math.floor(idx / canvas.width);
 
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      maviSayisi++;
+    // 1. MAVİ (Robot)
+    if (b > 95 && b > r + 30 && b > g + 15) {
+      mavi.sayi++;
+      if (x < mavi.minX) mavi.minX = x;
+      if (x > mavi.maxX) mavi.maxX = x;
+      if (y < mavi.minY) mavi.minY = y;
+      if (y > mavi.maxY) mavi.maxY = y;
+    }
+    // 2. KIRMIZI (İlaç Kutusu)
+    else if (r > 130 && r > g + 45 && r > b + 45) {
+      kirmizi.sayi++;
+      if (x < kirmizi.minX) kirmizi.minX = x;
+      if (x > kirmizi.maxX) kirmizi.maxX = x;
+      if (y < kirmizi.minY) kirmizi.minY = y;
+      if (y > kirmizi.maxY) kirmizi.maxY = y;
+    }
+    // 3. YEŞİL (Şarj İstasyonu)
+    else if (g > 110 && g > r + 30 && g > b + 30) {
+      yesil.sayi++;
+      if (x < yesil.minX) yesil.minX = x;
+      if (x > yesil.maxX) yesil.maxX = x;
+      if (y < yesil.minY) yesil.minY = y;
+      if (y > yesil.maxY) yesil.maxY = y;
     }
   }
 
-  if (maviSayisi > 60) {
-    anlikX = Math.round((minX + maxX) / 2);
-    anlikY = Math.round((minY + maxY) / 2);
-    anlikGenislikPx = maxX - minX;
+  let istasyonMerkez = null;
 
-    // Sarı çerçeve
-    ctx.strokeStyle = "yellow";
+  // --- ROBOT (MAVİ) ---
+  if (mavi.sayi > 60) {
+    anlikRobot = {
+      x: Math.round((mavi.minX + mavi.maxX) / 2),
+      y: Math.round((mavi.minY + mavi.maxY) / 2)
+    };
+    anlikGenislikPx = mavi.maxX - mavi.minX;
+
+    ctx.strokeStyle = "#00e5ff";
     ctx.lineWidth = 2;
-    ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+    ctx.strokeRect(mavi.minX, mavi.minY, mavi.maxX - mavi.minX, mavi.maxY - mavi.minY);
+  } else {
+    anlikRobot = null;
+  }
 
-    // Kırmızı merkez noktası
+  // --- İLAÇ KUTUSU (KIRMIZI) ---
+  if (kirmizi.sayi > 40) {
+    anlikKutu = {
+      x: Math.round((kirmizi.minX + kirmizi.maxX) / 2),
+      y: Math.round((kirmizi.minY + kirmizi.maxY) / 2)
+    };
+
+    ctx.strokeStyle = "#ff5252";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(kirmizi.minX, kirmizi.minY, kirmizi.maxX - kirmizi.minX, kirmizi.maxY - kirmizi.minY);
+  } else {
+    anlikKutu = null;
+  }
+
+  // --- ŞARJ İSTASYONU (YEŞİL) ---
+  if (yesil.sayi > 50) {
+    istasyonMerkez = {
+      x: Math.round((yesil.minX + yesil.maxX) / 2),
+      y: Math.round((yesil.minY + yesil.maxY) / 2)
+    };
+
+    ctx.strokeStyle = "#00e676";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(yesil.minX, yesil.minY, yesil.maxX - yesil.minX, yesil.maxY - yesil.minY);
+  }
+
+  // --- TEST AKTİFSE HESAPLAMALAR ---
+  if (testAktif && anlikRobot) {
     ctx.beginPath();
-    ctx.arc(anlikX, anlikY, 5, 0, 2 * Math.PI);
-    ctx.fillStyle = "red";
+    ctx.arc(baslangicX, baslangicY, 5, 0, 2 * Math.PI);
+    ctx.fillStyle = "yellow";
     ctx.fill();
 
-    if (testAktif) {
-      ctx.beginPath();
-      ctx.arc(baslangicX, baslangicY, 5, 0, 2 * Math.PI);
-      ctx.fillStyle = "lime";
-      ctx.fill();
+    // Mesafe hesabı
+    const mesafeCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, baslangicX, baslangicY) / pikselPerCm;
+    mesafeBilgi.innerText = `Mesafe: ${mesafeCm.toFixed(1)} cm (${(mesafeCm / 100).toFixed(2)} m)`;
+    mesafeBilgi.style.color = (mesafeCm >= 80 && mesafeCm <= 120) ? "#00e676" : "#ffeb3b";
 
-      const dx = anlikX - baslangicX;
-      const dy = anlikY - baslangicY;
-      const mesafeCm = Math.sqrt(dx * dx + dy * dy) / pikselPerCm;
-
-      mesafeBilgi.innerText = `Mesafe: ${mesafeCm.toFixed(1)} cm (${(mesafeCm / 100).toFixed(2)} m)`;
-      mesafeBilgi.style.color = (mesafeCm >= 80 && mesafeCm <= 120) ? "#00e676" : "#ffeb3b";
-
-      const simdi = Date.now();
-      if (simdi - sonYonZamani >= 300) {
-        const farkX = anlikX - sonYonX;
-        if (farkX > 6) {
-          durumBilgi.innerText = "Yön: Sağa / İleri hareket ediyor";
-        } else if (farkX < -6) {
-          durumBilgi.innerText = "Yön: Sola / Geri hareket ediyor";
-        } else {
-          durumBilgi.innerText = "Durum: Sabit duruyor";
-        }
-        sonYonX = anlikX;
-        sonYonZamani = simdi;
-      }
+    // Yön tespiti (300 ms)
+    const simdi = Date.now();
+    if (simdi - sonYonZamani >= 300) {
+      const farkX = anlikRobot.x - sonYonX;
+      if (farkX > 6) durumBilgi.innerText = "Yön: Sağa / İleri hareket ediyor";
+      else if (farkX < -6) durumBilgi.innerText = "Yön: Sola / Geri hareket ediyor";
+      else durumBilgi.innerText = "Durum: Sabit duruyor";
+      sonYonX = anlikRobot.x;
+      sonYonZamani = simdi;
     }
-  } else {
-    anlikX = null;
-    if (!testAktif) bilgi.innerText = "Mavi nesne aranıyor...";
+
+    // --- KUTU PARALEL HAREKET VE DÜŞME KONTROLÜ ---
+    if (kutuDustu) {
+      kutuBilgi.innerText = "İlaç Kutusu: DÜŞTÜ! (TEST KALDI)";
+      kutuBilgi.style.color = "#ff5252";
+    } else if (baslangicKutuFarkY === null) {
+      kutuBilgi.innerText = "İlaç Kutusu: Başlangıçta kırmızı nesne yoktu";
+      kutuBilgi.style.color = "#ffeb3b";
+    } else if (anlikKutu) {
+      const anlikFarkX = anlikKutu.x - anlikRobot.x;
+      const anlikFarkY = anlikKutu.y - anlikRobot.y;
+
+      // Pozitif değer = kutu başlangıçtaki yerine göre AŞAĞI indi
+      const asagiKaymaCm = (anlikFarkY - baslangicKutuFarkY) / pikselPerCm;
+      const yatayKaymaCm = Math.abs(anlikFarkX - baslangicKutuFarkX) / pikselPerCm;
+
+      if (asagiKaymaCm > 4.0 || yatayKaymaCm > 10.0) {
+        kutuDustu = true;
+        kutuBilgi.innerText = "İlaç Kutusu: DÜŞTÜ! (TEST KALDI)";
+        kutuBilgi.style.color = "#ff5252";
+      } else {
+        kutuBilgi.innerText = "İlaç Kutusu: Paralel & Güvende";
+        kutuBilgi.style.color = "#00e676";
+      }
+    } else {
+      kutuBilgi.innerText = "İlaç Kutusu: Anlık görünmüyor...";
+      kutuBilgi.style.color = "#ffeb3b";
+    }
+
+    // --- ŞARJ İSTASYONU KONTROLÜ ---
+    if (istasyonMerkez) {
+      const istasyonUzaklikCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, istasyonMerkez.x, istasyonMerkez.y) / pikselPerCm;
+      if (istasyonUzaklikCm < 25) {
+        sarjBilgi.innerText = `Şarj İstasyonu: BÖLGEDE (${istasyonUzaklikCm.toFixed(0)} cm)`;
+        sarjBilgi.style.color = "#00e676";
+      } else {
+        sarjBilgi.innerText = `Şarj İstasyonu: Uzakta (${istasyonUzaklikCm.toFixed(0)} cm)`;
+        sarjBilgi.style.color = "#aaa";
+      }
+    } else {
+      sarjBilgi.innerText = "Şarj İstasyonu: Görünmüyor";
+      sarjBilgi.style.color = "#aaa";
+    }
   }
 
   requestAnimationFrame(kareIsleme);

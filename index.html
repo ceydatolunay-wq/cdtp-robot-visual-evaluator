@@ -8,9 +8,11 @@
     body { font-family: sans-serif; text-align: center; background: #121212; color: white; margin: 0; padding: 15px; }
     canvas { border: 2px solid #00e5ff; border-radius: 8px; max-width: 100%; }
     .panel { margin-top: 12px; padding: 10px; background: #1e1e1e; border-radius: 8px; }
-    #bilgi { font-size: 18px; font-weight: bold; color: #00e5ff; margin-bottom: 6px; }
-    #mesafeBilgi { font-size: 22px; font-weight: bold; color: #ffeb3b; }
-    #durumBilgi { font-size: 16px; margin-top: 5px; color: #ccc; }
+    #bilgi { font-size: 16px; font-weight: bold; color: #00e5ff; margin-bottom: 6px; }
+    #mesafeBilgi { font-size: 20px; font-weight: bold; color: #ffeb3b; }
+    #durumBilgi { font-size: 15px; margin-top: 5px; color: #ccc; }
+    #kutuBilgi { font-size: 16px; margin-top: 6px; font-weight: bold; color: #ff5252; }
+    #sarjBilgi { font-size: 16px; margin-top: 4px; font-weight: bold; color: #aaa; }
     button {
       margin-top: 12px; padding: 12px 24px; font-size: 16px; font-weight: bold;
       background: #00e5ff; color: #000; border: none; border-radius: 6px; cursor: pointer;
@@ -19,7 +21,7 @@
   </style>
 </head>
 <body>
-  <h2>Modül D: Mesafe ve Yön Takibi</h2>
+  <h2>Modül D: 3 Renkli Görsel Takip</h2>
   <video id="kamera" autoplay playsinline style="display:none;"></video>
   <canvas id="tuval" width="320" height="240"></canvas>
 
@@ -27,6 +29,8 @@
     <div id="bilgi">Kamera başlatılıyor...</div>
     <div id="mesafeBilgi">Mesafe: 0.0 cm</div>
     <div id="durumBilgi">Durum: Bekliyor</div>
+    <div id="kutuBilgi">İlaç Kutusu (Kırmızı): Aranıyor...</div>
+    <div id="sarjBilgi">Şarj İstasyonu (Yeşil): Aranıyor...</div>
     <button id="baslatBtn">Testi Başlat / Sıfırla</button>
   </div>
 
