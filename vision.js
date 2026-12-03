@@ -16,7 +16,6 @@ let boyutAyarlandi = false;
 let baslangicX = null, baslangicY = null;
 let pikselPerCm = null;
 
-// İlaç kutusu paralel hareket ve düşme takibi
 let baslangicKutuFarkX = null;
 let baslangicKutuFarkY = null;
 let kutuDustu = false;
@@ -24,7 +23,6 @@ let kutuDustu = false;
 let sonYonX = null;
 let sonYonZamani = 0;
 
-// Anlık tespit edilen merkezler
 let anlikRobot = null, anlikGenislikPx = null;
 let anlikKutu = null;
 
@@ -51,7 +49,6 @@ baslatBtn.addEventListener("click", () => {
   sonYonZamani = Date.now();
   pikselPerCm = anlikGenislikPx / GERCEK_GENISLIK_CM;
 
-  // Kutu başlangıçta görünüyorsa robota göre olan yerini hafızaya al
   kutuDustu = false;
   if (anlikKutu) {
     baslangicKutuFarkX = anlikKutu.x - anlikRobot.x;
@@ -67,6 +64,23 @@ baslatBtn.addEventListener("click", () => {
 
 function mesafeHesapla(x1, y1, x2, y2) {
   return Math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2);
+}
+
+// RGB -> HSV dönüştürücü (H: 0-360 derece, S: 0-1, V: 0-1)
+function rgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  const s = max === 0 ? 0 : d / max;
+  const v = max;
+
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    else if (max === g) h = ((b - r) / d + 2) * 60;
+    else h = ((r - g) / d + 4) * 60;
+  }
+  return { h, s, v };
 }
 
 function kareIsleme() {
@@ -91,32 +105,33 @@ function kareIsleme() {
   let yesil = { sayi: 0, minX: canvas.width, maxX: 0, minY: canvas.height, maxY: 0 };
 
   for (let i = 0; i < data.length; i += 4) {
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
+    const { h, s, v } = rgbToHsv(data[i], data[i + 1], data[i + 2]);
+
+    // Çok karanlık (gölge) veya çok soluk (beyaz/gri/ahşap) pikselleri atla
+    if (v < 0.20 || s < 0.25) continue;
 
     const idx = i / 4;
     const x = idx % canvas.width;
     const y = Math.floor(idx / canvas.width);
 
-    // 1. MAVİ (Robot)
-    if (b > 95 && b > r + 30 && b > g + 15) {
+    // 1. MAVİ (190° - 255°)
+    if (h >= 190 && h <= 255 && s > 0.30) {
       mavi.sayi++;
       if (x < mavi.minX) mavi.minX = x;
       if (x > mavi.maxX) mavi.maxX = x;
       if (y < mavi.minY) mavi.minY = y;
       if (y > mavi.maxY) mavi.maxY = y;
     }
-    // 2. KIRMIZI (İlaç Kutusu)
-    else if (r > 130 && r > g + 45 && r > b + 45) {
+    // 2. KIRMIZI (0° - 15° veya 340° - 360°, ahşap/ten rengi karışmasın diye s > 0.40)
+    else if ((h <= 15 || h >= 340) && s > 0.40) {
       kirmizi.sayi++;
       if (x < kirmizi.minX) kirmizi.minX = x;
       if (x > kirmizi.maxX) kirmizi.maxX = x;
       if (y < kirmizi.minY) kirmizi.minY = y;
       if (y > kirmizi.maxY) kirmizi.maxY = y;
     }
-    // 3. YEŞİL (Şarj İstasyonu)
-    else if (g > 110 && g > r + 30 && g > b + 30) {
+    // 3. YEŞİL (75° - 165°)
+    else if (h >= 75 && h <= 165) {
       yesil.sayi++;
       if (x < yesil.minX) yesil.minX = x;
       if (x > yesil.maxX) yesil.maxX = x;
@@ -128,7 +143,7 @@ function kareIsleme() {
   let istasyonMerkez = null;
 
   // --- ROBOT (MAVİ) ---
-  if (mavi.sayi > 60) {
+  if (mavi.sayi > 40) {
     anlikRobot = {
       x: Math.round((mavi.minX + mavi.maxX) / 2),
       y: Math.round((mavi.minY + mavi.maxY) / 2)
@@ -143,7 +158,7 @@ function kareIsleme() {
   }
 
   // --- İLAÇ KUTUSU (KIRMIZI) ---
-  if (kirmizi.sayi > 40) {
+  if (kirmizi.sayi > 30) {
     anlikKutu = {
       x: Math.round((kirmizi.minX + kirmizi.maxX) / 2),
       y: Math.round((kirmizi.minY + kirmizi.maxY) / 2)
@@ -157,7 +172,7 @@ function kareIsleme() {
   }
 
   // --- ŞARJ İSTASYONU (YEŞİL) ---
-  if (yesil.sayi > 50) {
+  if (yesil.sayi > 30) {
     istasyonMerkez = {
       x: Math.round((yesil.minX + yesil.maxX) / 2),
       y: Math.round((yesil.minY + yesil.maxY) / 2)
@@ -175,12 +190,10 @@ function kareIsleme() {
     ctx.fillStyle = "yellow";
     ctx.fill();
 
-    // Mesafe hesabı
     const mesafeCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, baslangicX, baslangicY) / pikselPerCm;
     mesafeBilgi.innerText = `Mesafe: ${mesafeCm.toFixed(1)} cm (${(mesafeCm / 100).toFixed(2)} m)`;
     mesafeBilgi.style.color = (mesafeCm >= 80 && mesafeCm <= 120) ? "#00e676" : "#ffeb3b";
 
-    // Yön tespiti (300 ms)
     const simdi = Date.now();
     if (simdi - sonYonZamani >= 300) {
       const farkX = anlikRobot.x - sonYonX;
@@ -202,7 +215,6 @@ function kareIsleme() {
       const anlikFarkX = anlikKutu.x - anlikRobot.x;
       const anlikFarkY = anlikKutu.y - anlikRobot.y;
 
-      // Pozitif değer = kutu başlangıçtaki yerine göre AŞAĞI indi
       const asagiKaymaCm = (anlikFarkY - baslangicKutuFarkY) / pikselPerCm;
       const yatayKaymaCm = Math.abs(anlikFarkX - baslangicKutuFarkX) / pikselPerCm;
 
