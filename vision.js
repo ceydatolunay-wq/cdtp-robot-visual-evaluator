@@ -7,37 +7,29 @@ const mesafeBilgi = document.getElementById("mesafeBilgi");
 const durumBilgi = document.getElementById("durumBilgi");
 const baslatBtn = document.getElementById("baslatBtn");
 
-// Mavi işaretleyicinin gerçek genişliği (Örn: öğrenci kartı eni ~8.5 cm)
-const GERCEK_GENISLIK_CM =  7.0; (ogrenci karti)
+const GERCEK_GENISLIK_CM = 8.5;
 
 let testAktif = false;
+let boyutAyarlandi = false;
 let baslangicX = null, baslangicY = null;
 let pikselPerCm = null;
 
-// Yön yazısının titrememesi için zamanlayıcı değişkenleri
 let sonYonX = null;
 let sonYonZamani = 0;
 
 let anlikX = null, anlikY = null, anlikGenislikPx = null;
 
-// 1. Kamerayı başlat
+// 1. Kamerayı başlat (Event beklemeden doğrudan döngüye girer)
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then((stream) => {
     video.srcObject = stream;
     video.play();
+    bilgi.innerText = "Mavi nesneyi gösterip 'Testi Başlat'a bas.";
+    requestAnimationFrame(kareIsleme);
   })
   .catch((err) => {
     bilgi.innerText = "Kamera açılamadı: " + err.message;
   });
-
-// Kamera boyutları hazır olduğunda canvas oranını düzelt (Basıklığı çözer)
-video.addEventListener("loadedmetadata", () => {
-  const oran = video.videoHeight / video.videoWidth;
-  canvas.width = 320;
-  canvas.height = Math.round(320 * oran);
-  bilgi.innerText = "Mavi nesneyi gösterip 'Testi Başlat'a bas.";
-  requestAnimationFrame(kareIsleme);
-});
 
 // Testi Başlat / Sıfırla butonu
 baslatBtn.addEventListener("click", () => {
@@ -55,6 +47,20 @@ baslatBtn.addEventListener("click", () => {
 });
 
 function kareIsleme() {
+  // Video henüz hazır değilse bir sonraki kareyi bekle
+  if (video.readyState < 2) {
+    requestAnimationFrame(kareIsleme);
+    return;
+  }
+
+  // İlk görüntü geldiğinde canvas oranını bir kez düzelt (Basıklığı çözer)
+  if (!boyutAyarlandi && video.videoWidth > 0) {
+    const oran = video.videoHeight / video.videoWidth;
+    canvas.width = 320;
+    canvas.height = Math.round(320 * oran);
+    boyutAyarlandi = true;
+  }
+
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const data = frame.data;
@@ -68,7 +74,6 @@ function kareIsleme() {
     const g = data[i + 1];
     const b = data[i + 2];
 
-    // Parlamaya daha dayanıklı mavi filtresi (Mavi, kırmızı ve yeşilden belirgin yüksekse)
     if (b > 95 && b > r + 30 && b > g + 15) {
       const pikselIndeksi = i / 4;
       const x = pikselIndeksi % canvas.width;
@@ -83,30 +88,27 @@ function kareIsleme() {
   }
 
   if (maviSayisi > 60) {
-    // Çerçevenin tam ortasını merkez kabul et
     anlikX = Math.round((minX + maxX) / 2);
     anlikY = Math.round((minY + maxY) / 2);
     anlikGenislikPx = maxX - minX;
 
-    // 1) Mavi nesnenin etrafına SARI çerçeve (sağ-sol-üst-alt sınır) çiz
+    // Sarı çerçeve
     ctx.strokeStyle = "yellow";
     ctx.lineWidth = 2;
     ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
 
-    // 2) Çerçevenin tam ortasına KIRMIZI merkez noktası çiz
+    // Kırmızı merkez noktası
     ctx.beginPath();
     ctx.arc(anlikX, anlikY, 5, 0, 2 * Math.PI);
     ctx.fillStyle = "red";
     ctx.fill();
 
     if (testAktif) {
-      // Başlangıç noktasını YEŞİL nokta ile işaretle
       ctx.beginPath();
       ctx.arc(baslangicX, baslangicY, 5, 0, 2 * Math.PI);
       ctx.fillStyle = "lime";
       ctx.fill();
 
-      // Mesafe hesabı
       const dx = anlikX - baslangicX;
       const dy = anlikY - baslangicY;
       const mesafeCm = Math.sqrt(dx * dx + dy * dy) / pikselPerCm;
@@ -114,7 +116,6 @@ function kareIsleme() {
       mesafeBilgi.innerText = `Mesafe: ${mesafeCm.toFixed(1)} cm (${(mesafeCm / 100).toFixed(2)} m)`;
       mesafeBilgi.style.color = (mesafeCm >= 80 && mesafeCm <= 120) ? "#00e676" : "#ffeb3b";
 
-      // Yön tespitini her 300 ms'de bir güncelle (Yazı titremesini engeller)
       const simdi = Date.now();
       if (simdi - sonYonZamani >= 300) {
         const farkX = anlikX - sonYonX;
