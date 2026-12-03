@@ -10,6 +10,7 @@ const sarjBilgi = document.getElementById("sarjBilgi");
 const baslatBtn = document.getElementById("baslatBtn");
 
 const GERCEK_GENISLIK_CM = 8.5;
+const GRID_BOYUTU = 10; // Ekranı 10x10 piksellik karelere bölerek paraziti eler
 
 let testAktif = false;
 let boyutAyarlandi = false;
@@ -22,6 +23,11 @@ let kutuDustu = false;
 
 let sonYonX = null;
 let sonYonZamani = 0;
+
+// Yumuşatılmış (titremeyen) kutu koordinatları
+let yumusakMavi = null;
+let yumusakKirmizi = null;
+let yumusakYesil = null;
 
 let anlikRobot = null, anlikGenislikPx = null;
 let anlikKutu = null;
@@ -81,6 +87,46 @@ function rgbToHsv(r, g, b) {
   return { h, s, v };
 }
 
+// Grid içindeki yoğun hücrelerden temiz çerçeve çıkarır (tekil parazitleri atar)
+function gridKutuBul(grid, cols, rows, minHucrePikseli) {
+  let minC = cols, maxC = -1, minR = rows, maxR = -1;
+  let gecerliHucre = 0;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (grid[r * cols + c] >= minHucrePikseli) {
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+        gecerliHucre++;
+      }
+    }
+  }
+
+  if (gecerliHucre < 2) return null; // En az 2 yoğun kare yoksa nesne yok say
+
+  return {
+    minX: minC * GRID_BOYUTU,
+    maxX: (maxC + 1) * GRID_BOYUTU,
+    minY: minR * GRID_BOYUTU,
+    maxY: (maxR + 1) * GRID_BOYUTU
+  };
+}
+
+// Çerçevenin titremesini engelleyen yumuşatma (EMA) fonksiyonu
+function kutuYumusat(eski, yeni) {
+  if (!yeni) return null;
+  if (!eski) return yeni;
+  const a = 0.35; // Küçük değer = daha sabit/yumuşak hareket
+  return {
+    minX: eski.minX + a * (yeni.minX - eski.minX),
+    maxX: eski.maxX + a * (yeni.maxX - eski.maxX),
+    minY: eski.minY + a * (yeni.minY - eski.minY),
+    maxY: eski.maxY + a * (yeni.maxY - eski.maxY)
+  };
+}
+
 function kareIsleme() {
   if (video.readyState < 2) {
     requestAnimationFrame(kareIsleme);
@@ -98,71 +144,69 @@ function kareIsleme() {
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const data = frame.data;
 
-  let mavi = { sayi: 0, minX: canvas.width, maxX: 0, minY: canvas.height, maxY: 0 };
-  let kirmizi = { sayi: 0, minX: canvas.width, maxX: 0, minY: canvas.height, maxY: 0 };
-  let yesil = { sayi: 0, minX: canvas.width, maxX: 0, minY: canvas.height, maxY: 0 };
+  const cols = Math.ceil(canvas.width / GRID_BOYUTU);
+  const rows = Math.ceil(canvas.height / GRID_BOYUTU);
+
+  const maviGrid = new Uint16Array(cols * rows);
+  const kirmiziGrid = new Uint16Array(cols * rows);
+  const yesilGrid = new Uint16Array(cols * rows);
 
   for (let i = 0; i < data.length; i += 4) {
     const { h, s, v } = rgbToHsv(data[i], data[i + 1], data[i + 2]);
-    if (v < 0.20 || s < 0.25) continue;
+    // Karanlık gölgeleri ve soluk renkleri (beyaz/gri/ahşap/ten) direkt ele
+    if (v < 0.25 || s < 0.40) continue;
 
     const idx = i / 4;
     const x = idx % canvas.width;
     const y = Math.floor(idx / canvas.width);
+    const cellIdx = Math.floor(y / GRID_BOYUTU) * cols + Math.floor(x / GRID_BOYUTU);
 
-    // 1. MAVİ (190° - 255°)
-    if (h >= 190 && h <= 255 && s > 0.30) {
-      mavi.sayi++;
-      if (x < mavi.minX) mavi.minX = x;
-      if (x > mavi.maxX) mavi.maxX = x;
-      if (y < mavi.minY) mavi.minY = y;
-      if (y > mavi.maxY) mavi.maxY = y;
+    // 1. SAF MAVİ (205° - 250°) -> Yeşil/turkuaz ile araya geniş boşluk koyduk
+    if (h >= 205 && h <= 250 && s > 0.45) {
+      maviGrid[cellIdx]++;
     }
-    // 2. KIRMIZI (0° - 20° veya 340° - 360°)
-    else if ((h <= 20 || h >= 340) && s > 0.45) {
-      kirmizi.sayi++;
-      if (x < kirmizi.minX) kirmizi.minX = x;
-      if (x > kirmizi.maxX) kirmizi.maxX = x;
-      if (y < kirmizi.minY) kirmizi.minY = y;
-      if (y > kirmizi.maxY) kirmizi.maxY = y;
+    // 2. SAF KIRMIZI (0° - 10° veya 345° - 360°) -> Turuncu ve ten rengini eler
+    else if ((h <= 10 || h >= 345) && s > 0.55) {
+      kirmiziGrid[cellIdx]++;
     }
-    // 3. YEŞİL (75° - 165°)
-    else if (h >= 75 && h <= 165) {
-      yesil.sayi++;
-      if (x < yesil.minX) yesil.minX = x;
-      if (x > yesil.maxX) yesil.maxX = x;
-      if (y < yesil.minY) yesil.minY = y;
-      if (y > yesil.maxY) yesil.maxY = y;
+    // 3. SAF YEŞİL (85° - 145°) -> Mavi ve sarıdan tamamen ayrıldı
+    else if (h >= 85 && h <= 145 && s > 0.40) {
+      yesilGrid[cellIdx]++;
     }
   }
 
+  // Her 10x10 karede en az 18 piksel varsa geçerli say (parazit engelleme)
+  yumusakMavi = kutuYumusat(yumusakMavi, gridKutuBul(maviGrid, cols, rows, 18));
+  yumusakKirmizi = kutuYumusat(yumusakKirmizi, gridKutuBul(kirmiziGrid, cols, rows, 15));
+  yumusakYesil = kutuYumusat(yumusakYesil, gridKutuBul(yesilGrid, cols, rows, 18));
+
   let istasyonMerkez = null;
 
-  // --- 1. ROBOT (MAVİ ÇERÇEVE) ---
-  if (mavi.sayi > 40) {
+  // --- 1. ROBOT (MAVİ) ---
+  if (yumusakMavi) {
     anlikRobot = {
-      x: Math.round((mavi.minX + mavi.maxX) / 2),
-      y: Math.round((mavi.minY + mavi.maxY) / 2)
+      x: Math.round((yumusakMavi.minX + yumusakMavi.maxX) / 2),
+      y: Math.round((yumusakMavi.minY + yumusakMavi.maxY) / 2)
     };
-    anlikGenislikPx = mavi.maxX - mavi.minX;
+    anlikGenislikPx = yumusakMavi.maxX - yumusakMavi.minX;
 
-    ctx.strokeStyle = "#2979ff"; // Mavi çerçeve
+    ctx.strokeStyle = "#2979ff";
     ctx.lineWidth = 3;
-    ctx.strokeRect(mavi.minX, mavi.minY, mavi.maxX - mavi.minX, mavi.maxY - mavi.minY);
+    ctx.strokeRect(yumusakMavi.minX, yumusakMavi.minY, anlikGenislikPx, yumusakMavi.maxY - yumusakMavi.minY);
   } else {
     anlikRobot = null;
   }
 
-  // --- 2. İLAÇ KUTUSU (KIRMIZI ÇERÇEVE) ---
-  if (kirmizi.sayi > 30) {
+  // --- 2. İLAÇ KUTUSU (KIRMIZI) ---
+  if (yumusakKirmizi) {
     anlikKutu = {
-      x: Math.round((kirmizi.minX + kirmizi.maxX) / 2),
-      y: Math.round((kirmizi.minY + kirmizi.maxY) / 2)
+      x: Math.round((yumusakKirmizi.minX + yumusakKirmizi.maxX) / 2),
+      y: Math.round((yumusakKirmizi.minY + yumusakKirmizi.maxY) / 2)
     };
 
-    ctx.strokeStyle = "#ff1744"; // Kırmızı çerçeve
+    ctx.strokeStyle = "#ff1744";
     ctx.lineWidth = 3;
-    ctx.strokeRect(kirmizi.minX, kirmizi.minY, kirmizi.maxX - kirmizi.minX, kirmizi.maxY - kirmizi.minY);
+    ctx.strokeRect(yumusakKirmizi.minX, yumusakKirmizi.minY, yumusakKirmizi.maxX - yumusakKirmizi.minX, yumusakKirmizi.maxY - yumusakKirmizi.minY);
 
     if (!testAktif) {
       kutuBilgi.innerText = "İlaç Kutusu (Kırmızı): Görüldü!";
@@ -176,16 +220,16 @@ function kareIsleme() {
     }
   }
 
-  // --- 3. ŞARJ İSTASYONU (YEŞİL ÇERÇEVE) ---
-  if (yesil.sayi > 30) {
+  // --- 3. ŞARJ İSTASYONU (YEŞİL) ---
+  if (yumusakYesil) {
     istasyonMerkez = {
-      x: Math.round((yesil.minX + yesil.maxX) / 2),
-      y: Math.round((yesil.minY + yesil.maxY) / 2)
+      x: Math.round((yumusakYesil.minX + yumusakYesil.maxX) / 2),
+      y: Math.round((yumusakYesil.minY + yumusakYesil.maxY) / 2)
     };
 
-    ctx.strokeStyle = "#00e676"; // Yeşil çerçeve
+    ctx.strokeStyle = "#00e676";
     ctx.lineWidth = 3;
-    ctx.strokeRect(yesil.minX, yesil.minY, yesil.maxX - yesil.minX, yesil.maxY - yesil.minY);
+    ctx.strokeRect(yumusakYesil.minX, yumusakYesil.minY, yumusakYesil.maxX - yumusakYesil.minX, yumusakYesil.maxY - yumusakYesil.minY);
 
     if (!testAktif) {
       sarjBilgi.innerText = "Şarj İstasyonu (Yeşil): Görüldü!";
