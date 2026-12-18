@@ -3,37 +3,71 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Robot Görsel Takip</title>
+  <title>Robot Görsel Değerlendirme</title>
   <style>
-    body { font-family: sans-serif; text-align: center; background: #121212; color: white; margin: 0; padding: 15px; }
+    body { font-family: sans-serif; text-align: center; background: #121212; color: white; margin: 0; padding: 12px; }
+    h2 { margin: 6px 0 10px; font-size: 20px; }
     canvas { border: 2px solid #00e5ff; border-radius: 8px; max-width: 100%; }
-    .panel { margin-top: 12px; padding: 10px; background: #1e1e1e; border-radius: 8px; }
-    #bilgi { font-size: 16px; font-weight: bold; color: #00e5ff; margin-bottom: 6px; }
-    #mesafeBilgi { font-size: 20px; font-weight: bold; color: #ffeb3b; }
-    #durumBilgi { font-size: 15px; margin-top: 5px; color: #ccc; }
-    #kutuBilgi { font-size: 16px; margin-top: 6px; font-weight: bold; color: #ff5252; }
-    #sarjBilgi { font-size: 16px; margin-top: 4px; font-weight: bold; color: #aaa; }
-    button {
-      margin-top: 12px; padding: 12px 24px; font-size: 16px; font-weight: bold;
-      background: #00e5ff; color: #000; border: none; border-radius: 6px; cursor: pointer;
+    .panel { margin-top: 10px; padding: 12px; background: #1e1e1e; border-radius: 8px; }
+    select {
+      width: 100%; padding: 10px; font-size: 16px; border-radius: 6px;
+      background: #2c2c2c; color: white; border: 1px solid #00e5ff; margin-bottom: 10px;
     }
-    button:active { background: #00b8d4; }
+    .satir { display: flex; justify-content: space-between; font-size: 16px; margin: 4px 0; }
+    #sureBilgi { color: #00e5ff; font-weight: bold; }
+    #mesafeBilgi { color: #ffeb3b; font-weight: bold; }
+    #durumBilgi { font-size: 14px; color: #ccc; margin: 4px 0; }
+    #kutuBilgi { font-size: 15px; font-weight: bold; margin: 4px 0; color: #aaa; }
+    #sarjBilgi { font-size: 15px; font-weight: bold; margin: 4px 0; color: #aaa; }
+    #bilgi { font-size: 13px; color: #90caf9; margin-bottom: 8px; }
+    .butonlar { display: flex; gap: 10px; margin-top: 12px; }
+    button {
+      flex: 1; padding: 12px; font-size: 15px; font-weight: bold;
+      border: none; border-radius: 6px; cursor: pointer;
+    }
+    #baslatBtn { background: #00e5ff; color: #000; }
+    #bitirBtn { background: #ff9100; color: #000; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #sonucKutusu {
+      display: none; margin-top: 12px; padding: 12px; border-radius: 8px;
+      font-size: 20px; font-weight: bold;
+    }
+    .gecti { background: #00c853; color: #000; }
+    .kaldi { background: #d50000; color: #fff; }
   </style>
 </head>
 <body>
-  <h2>Modül D: 3 Renkli Görsel Takip</h2>
+  <h2>Modül D: Otomatik Hakem</h2>
   <video id="kamera" autoplay playsinline style="display:none;"></video>
   <canvas id="tuval" width="320" height="240"></canvas>
 
   <div class="panel">
+    <select id="gorevSec">
+      <option value="denge">1. Statik Denge (30 sn)</option>
+      <option value="yonlendirme">2. Yönlendirme (0.8 - 1.2 m)</option>
+      <option value="sarj">3. Şarj Etme (İstasyon Bölgesi)</option>
+      <option value="tam">4. Bütünleşik Görev (Tam Tur)</option>
+    </select>
+
     <div id="bilgi">Kamera başlatılıyor...</div>
-    <div id="mesafeBilgi">Mesafe: 0.0 cm</div>
+
+    <div class="satir">
+      <span id="sureBilgi">Süre: 00.0 sn</span>
+      <span id="mesafeBilgi">Mesafe: 0.0 cm</span>
+    </div>
+
     <div id="durumBilgi">Durum: Bekliyor</div>
     <div id="kutuBilgi">İlaç Kutusu (Kırmızı): Aranıyor...</div>
     <div id="sarjBilgi">Şarj İstasyonu (Yeşil): Aranıyor...</div>
-    <button id="baslatBtn">Testi Başlat / Sıfırla</button>
+
+    <div id="sonucKutusu"></div>
+
+    <div class="butonlar">
+      <button id="baslatBtn">Testi Başlat</button>
+      <button id="bitirBtn" disabled>Testi Bitir</button>
+    </div>
   </div>
 
-  <script src="vision.js?v=3"></script>
+  <script src="vision.js?v=4"></script>
 </body>
 </html>

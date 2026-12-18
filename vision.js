@@ -2,20 +2,34 @@ const video = document.getElementById("kamera");
 const canvas = document.getElementById("tuval");
 const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
+const gorevSec = document.getElementById("gorevSec");
 const bilgi = document.getElementById("bilgi");
+const sureBilgi = document.getElementById("sureBilgi");
 const mesafeBilgi = document.getElementById("mesafeBilgi");
 const durumBilgi = document.getElementById("durumBilgi");
 const kutuBilgi = document.getElementById("kutuBilgi");
 const sarjBilgi = document.getElementById("sarjBilgi");
+const sonucKutusu = document.getElementById("sonucKutusu");
 const baslatBtn = document.getElementById("baslatBtn");
+const bitirBtn = document.getElementById("bitirBtn");
 
-const GERCEK_GENISLIK_CM = 8.5;
-const GRID_BOYUTU = 10; // Ekranı 10x10 piksellik karelere bölerek paraziti eler
+// --- AYARLANABİLİR EŞİK DEĞERLERİ (Gerçek robota göre buradan değiştirilir) ---
+const GERCEK_GENISLIK_CM = 8.5; // Mavi işaretleyicinin gerçek eni (cm)
+const DUSME_ASAGI_CM = 6.0;     // Kutu başlangıca göre kaç cm aşağı inerse düştü sayılsın
+const DUSME_YATAY_CM = 12.0;    // Kutu robottan yatayda kaç cm ayrılırsa düştü sayılsın
+const SARJ_BOLGE_CM = 25.0;     // Robot ile istasyon arası kaç cm altına inerse bölgede sayılsın
+const GRID_BOYUTU = 10;
 
 let testAktif = false;
 let boyutAyarlandi = false;
+let baslangicZamani = 0;
 let baslangicX = null, baslangicY = null;
 let pikselPerCm = null;
+
+// Test istatistikleri
+let anlikMesafeCm = 0;
+let maxMesafeCm = 0;
+let istasyonaUlasti = false;
 
 let baslangicKutuFarkX = null;
 let baslangicKutuFarkY = null;
@@ -24,7 +38,6 @@ let kutuDustu = false;
 let sonYonX = null;
 let sonYonZamani = 0;
 
-// Yumuşatılmış (titremeyen) kutu koordinatları
 let yumusakMavi = null;
 let yumusakKirmizi = null;
 let yumusakYesil = null;
@@ -32,29 +45,37 @@ let yumusakYesil = null;
 let anlikRobot = null, anlikGenislikPx = null;
 let anlikKutu = null;
 
+// Kamerayı başlat
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then((stream) => {
     video.srcObject = stream;
     video.play();
-    bilgi.innerText = "Nesneleri gösterip 'Testi Başlat'a bas.";
+    bilgi.innerText = "Görevi seçip 'Testi Başlat'a bas.";
     requestAnimationFrame(kareIsleme);
   })
   .catch((err) => {
     bilgi.innerText = "Kamera açılamadı: " + err.message;
   });
 
+// --- TESTİ BAŞLAT ---
 baslatBtn.addEventListener("click", () => {
   if (!anlikRobot || anlikGenislikPx < 10) {
     bilgi.innerText = "Önce kameraya mavi nesneyi (robotu) göster!";
     return;
   }
+
   baslangicX = anlikRobot.x;
   baslangicY = anlikRobot.y;
   sonYonX = anlikRobot.x;
-  sonYonZamani = Date.now();
+  baslangicZamani = Date.now();
+  sonYonZamani = baslangicZamani;
   pikselPerCm = anlikGenislikPx / GERCEK_GENISLIK_CM;
 
+  anlikMesafeCm = 0;
+  maxMesafeCm = 0;
+  istasyonaUlasti = false;
   kutuDustu = false;
+
   if (anlikKutu) {
     baslangicKutuFarkX = anlikKutu.x - anlikRobot.x;
     baslangicKutuFarkY = anlikKutu.y - anlikRobot.y;
@@ -63,9 +84,73 @@ baslatBtn.addEventListener("click", () => {
     baslangicKutuFarkY = null;
   }
 
+  sonucKutusu.style.display = "none";
+  gorevSec.disabled = true;
+  baslatBtn.disabled = true;
+  bitirBtn.disabled = false;
   testAktif = true;
-  bilgi.innerText = `Kalibre edildi (1 cm ≈ ${pikselPerCm.toFixed(1)} px)`;
+
+  bilgi.innerText = `Test başladı! (1 cm ≈ ${pikselPerCm.toFixed(1)} px)`;
 });
+
+// --- TESTİ BİTİR VE DEĞERLENDİR ---
+bitirBtn.addEventListener("click", () => {
+  testiSonlandir();
+});
+
+function testiSonlandir(otomatikSebep = null) {
+  testAktif = false;
+  gorevSec.disabled = false;
+  baslatBtn.disabled = false;
+  bitirBtn.disabled = true;
+
+  const gecenSn = (Date.now() - baslangicZamani) / 1000;
+  const gorev = gorevSec.value;
+  let gecti = false;
+  let mesaj = "";
+
+  if (otomatikSebep) {
+    gecti = false;
+    mesaj = `KALDI (${otomatikSebep})`;
+  } else if (gorev === "denge") {
+    // 30 sn (±2 sn tolerans) dengede kalma, kutu düşmeyecek, yerinden çok oynamayacak
+    if (gecenSn >= 28 && !kutuDustu && maxMesafeCm < 25) {
+      gecti = true;
+      mesaj = `GEÇTİ (${gecenSn.toFixed(1)} sn denge)`;
+    } else {
+      mesaj = `KALDI (Süre: ${gecenSn.toFixed(1)} sn, Kayma: ${maxMesafeCm.toFixed(0)} cm)`;
+    }
+  } else if (gorev === "yonlendirme") {
+    // 80 - 120 cm arası hareket ve kutu düşmeyecek
+    if (anlikMesafeCm >= 80 && anlikMesafeCm <= 120 && !kutuDustu) {
+      gecti = true;
+      mesaj = `GEÇTİ (${(anlikMesafeCm / 100).toFixed(2)} m)`;
+    } else {
+      mesaj = `KALDI (Mesafe: ${(anlikMesafeCm / 100).toFixed(2)} m, Hedef: 0.8-1.2 m)`;
+    }
+  } else if (gorev === "sarj") {
+    // TODO: Bluetooth (1 Hz) bağlandığında buraya '&& telemetriSarj === 1' eklenecek
+    if (istasyonaUlasti && !kutuDustu) {
+      gecti = true;
+      mesaj = "GEÇTİ (İstasyon Bölgesi Doğrulandı)";
+    } else {
+      mesaj = "KALDI (İstasyona ulaşılamadı)";
+    }
+  } else if (gorev === "tam") {
+    // Kutu düşmeden ~1m hareket + şarj istasyonuna ulaşma
+    if (!kutuDustu && maxMesafeCm >= 80 && istasyonaUlasti) {
+      gecti = true;
+      mesaj = `GEÇTİ (Tam Görev - ${gecenSn.toFixed(1)} sn)`;
+    } else {
+      mesaj = `KALDI (Max: ${maxMesafeCm.toFixed(0)} cm, İstasyon: ${istasyonaUlasti ? "Evet" : "Hayır"})`;
+    }
+  }
+
+  sonucKutusu.innerText = mesaj;
+  sonucKutusu.className = gecti ? "gecti" : "kaldi";
+  sonucKutusu.style.display = "block";
+  bilgi.innerText = "Test tamamlandı. Yeni test için 'Testi Başlat'a bas.";
+}
 
 function mesafeHesapla(x1, y1, x2, y2) {
   return Math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2);
@@ -87,7 +172,6 @@ function rgbToHsv(r, g, b) {
   return { h, s, v };
 }
 
-// Grid içindeki yoğun hücrelerden temiz çerçeve çıkarır (tekil parazitleri atar)
 function gridKutuBul(grid, cols, rows, minHucrePikseli) {
   let minC = cols, maxC = -1, minR = rows, maxR = -1;
   let gecerliHucre = 0;
@@ -103,8 +187,7 @@ function gridKutuBul(grid, cols, rows, minHucrePikseli) {
       }
     }
   }
-
-  if (gecerliHucre < 2) return null; // En az 2 yoğun kare yoksa nesne yok say
+  if (gecerliHucre < 2) return null;
 
   return {
     minX: minC * GRID_BOYUTU,
@@ -114,11 +197,10 @@ function gridKutuBul(grid, cols, rows, minHucrePikseli) {
   };
 }
 
-// Çerçevenin titremesini engelleyen yumuşatma (EMA) fonksiyonu
 function kutuYumusat(eski, yeni) {
   if (!yeni) return null;
   if (!eski) return yeni;
-  const a = 0.35; // Küçük değer = daha sabit/yumuşak hareket
+  const a = 0.35;
   return {
     minX: eski.minX + a * (yeni.minX - eski.minX),
     maxX: eski.maxX + a * (yeni.maxX - eski.maxX),
@@ -153,7 +235,6 @@ function kareIsleme() {
 
   for (let i = 0; i < data.length; i += 4) {
     const { h, s, v } = rgbToHsv(data[i], data[i + 1], data[i + 2]);
-    // Karanlık gölgeleri ve soluk renkleri (beyaz/gri/ahşap/ten) direkt ele
     if (v < 0.25 || s < 0.40) continue;
 
     const idx = i / 4;
@@ -161,35 +242,23 @@ function kareIsleme() {
     const y = Math.floor(idx / canvas.width);
     const cellIdx = Math.floor(y / GRID_BOYUTU) * cols + Math.floor(x / GRID_BOYUTU);
 
-    // 1. SAF MAVİ (205° - 250°) -> Yeşil/turkuaz ile araya geniş boşluk koyduk
-    if (h >= 205 && h <= 250 && s > 0.45) {
-      maviGrid[cellIdx]++;
-    }
-    // 2. SAF KIRMIZI (0° - 10° veya 345° - 360°) -> Turuncu ve ten rengini eler
-    else if ((h <= 10 || h >= 345) && s > 0.55) {
-      kirmiziGrid[cellIdx]++;
-    }
-    // 3. SAF YEŞİL (85° - 145°) -> Mavi ve sarıdan tamamen ayrıldı
-    else if (h >= 85 && h <= 145 && s > 0.40) {
-      yesilGrid[cellIdx]++;
-    }
+    if (h >= 205 && h <= 250 && s > 0.45) maviGrid[cellIdx]++;
+    else if ((h <= 10 || h >= 345) && s > 0.55) kirmiziGrid[cellIdx]++;
+    else if (h >= 85 && h <= 145 && s > 0.40) yesilGrid[cellIdx]++;
   }
 
-  // Her 10x10 karede en az 18 piksel varsa geçerli say (parazit engelleme)
   yumusakMavi = kutuYumusat(yumusakMavi, gridKutuBul(maviGrid, cols, rows, 18));
   yumusakKirmizi = kutuYumusat(yumusakKirmizi, gridKutuBul(kirmiziGrid, cols, rows, 15));
   yumusakYesil = kutuYumusat(yumusakYesil, gridKutuBul(yesilGrid, cols, rows, 18));
 
   let istasyonMerkez = null;
 
-  // --- 1. ROBOT (MAVİ) ---
   if (yumusakMavi) {
     anlikRobot = {
       x: Math.round((yumusakMavi.minX + yumusakMavi.maxX) / 2),
       y: Math.round((yumusakMavi.minY + yumusakMavi.maxY) / 2)
     };
     anlikGenislikPx = yumusakMavi.maxX - yumusakMavi.minX;
-
     ctx.strokeStyle = "#2979ff";
     ctx.lineWidth = 3;
     ctx.strokeRect(yumusakMavi.minX, yumusakMavi.minY, anlikGenislikPx, yumusakMavi.maxY - yumusakMavi.minY);
@@ -197,17 +266,14 @@ function kareIsleme() {
     anlikRobot = null;
   }
 
-  // --- 2. İLAÇ KUTUSU (KIRMIZI) ---
   if (yumusakKirmizi) {
     anlikKutu = {
       x: Math.round((yumusakKirmizi.minX + yumusakKirmizi.maxX) / 2),
       y: Math.round((yumusakKirmizi.minY + yumusakKirmizi.maxY) / 2)
     };
-
     ctx.strokeStyle = "#ff1744";
     ctx.lineWidth = 3;
     ctx.strokeRect(yumusakKirmizi.minX, yumusakKirmizi.minY, yumusakKirmizi.maxX - yumusakKirmizi.minX, yumusakKirmizi.maxY - yumusakKirmizi.minY);
-
     if (!testAktif) {
       kutuBilgi.innerText = "İlaç Kutusu (Kırmızı): Görüldü!";
       kutuBilgi.style.color = "#ff5252";
@@ -220,17 +286,14 @@ function kareIsleme() {
     }
   }
 
-  // --- 3. ŞARJ İSTASYONU (YEŞİL) ---
   if (yumusakYesil) {
     istasyonMerkez = {
       x: Math.round((yumusakYesil.minX + yumusakYesil.maxX) / 2),
       y: Math.round((yumusakYesil.minY + yumusakYesil.maxY) / 2)
     };
-
     ctx.strokeStyle = "#00e676";
     ctx.lineWidth = 3;
     ctx.strokeRect(yumusakYesil.minX, yumusakYesil.minY, yumusakYesil.maxX - yumusakYesil.minX, yumusakYesil.maxY - yumusakYesil.minY);
-
     if (!testAktif) {
       sarjBilgi.innerText = "Şarj İstasyonu (Yeşil): Görüldü!";
       sarjBilgi.style.color = "#00e676";
@@ -242,64 +305,70 @@ function kareIsleme() {
     }
   }
 
-  // --- TEST AKTİFSE HESAPLAMALAR ---
-  if (testAktif && anlikRobot) {
-    ctx.beginPath();
-    ctx.arc(baslangicX, baslangicY, 5, 0, 2 * Math.PI);
-    ctx.fillStyle = "yellow";
-    ctx.fill();
+  // --- TEST AKTİFSE CANLI ÖLÇÜM ---
+  if (testAktif) {
+    const gecenSn = (Date.now() - baslangicZamani) / 1000;
+    sureBilgi.innerText = `Süre: ${gecenSn.toFixed(1)} sn`;
 
-    const mesafeCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, baslangicX, baslangicY) / pikselPerCm;
-    mesafeBilgi.innerText = `Mesafe: ${mesafeCm.toFixed(1)} cm (${(mesafeCm / 100).toFixed(2)} m)`;
-    mesafeBilgi.style.color = (mesafeCm >= 80 && mesafeCm <= 120) ? "#00e676" : "#ffeb3b";
-
-    const simdi = Date.now();
-    if (simdi - sonYonZamani >= 300) {
-      const farkX = anlikRobot.x - sonYonX;
-      if (farkX > 6) durumBilgi.innerText = "Yön: Sağa / İleri hareket ediyor";
-      else if (farkX < -6) durumBilgi.innerText = "Yön: Sola / Geri hareket ediyor";
-      else durumBilgi.innerText = "Durum: Sabit duruyor";
-      sonYonX = anlikRobot.x;
-      sonYonZamani = simdi;
+    // Statik Denge görevi 30 saniye dolunca otomatik değerlendirilir
+    if (gorevSec.value === "denge" && gecenSn >= 30.0) {
+      testiSonlandir();
+      requestAnimationFrame(kareIsleme);
+      return;
     }
 
-    if (kutuDustu) {
-      kutuBilgi.innerText = "İlaç Kutusu: DÜŞTÜ! (TEST KALDI)";
-      kutuBilgi.style.color = "#ff5252";
-    } else if (baslangicKutuFarkY === null) {
-      kutuBilgi.innerText = "İlaç Kutusu: Başlangıçta kırmızı nesne yoktu";
-      kutuBilgi.style.color = "#ffeb3b";
-    } else if (anlikKutu) {
-      const anlikFarkX = anlikKutu.x - anlikRobot.x;
-      const anlikFarkY = anlikKutu.y - anlikRobot.y;
-      const asagiKaymaCm = (anlikFarkY - baslangicKutuFarkY) / pikselPerCm;
-      const yatayKaymaCm = Math.abs(anlikFarkX - baslangicKutuFarkX) / pikselPerCm;
+    if (anlikRobot) {
+      ctx.beginPath();
+      ctx.arc(baslangicX, baslangicY, 5, 0, 2 * Math.PI);
+      ctx.fillStyle = "yellow";
+      ctx.fill();
 
-      if (asagiKaymaCm > 4.0 || yatayKaymaCm > 10.0) {
-        kutuDustu = true;
-        kutuBilgi.innerText = "İlaç Kutusu: DÜŞTÜ! (TEST KALDI)";
-        kutuBilgi.style.color = "#ff5252";
-      } else {
-        kutuBilgi.innerText = "İlaç Kutusu: Paralel & Güvende";
-        kutuBilgi.style.color = "#00e676";
-      }
-    } else {
-      kutuBilgi.innerText = "İlaç Kutusu: Anlık görünmüyor...";
-      kutuBilgi.style.color = "#ffeb3b";
-    }
+      anlikMesafeCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, baslangicX, baslangicY) / pikselPerCm;
+      if (anlikMesafeCm > maxMesafeCm) maxMesafeCm = anlikMesafeCm;
 
-    if (istasyonMerkez) {
-      const istasyonUzaklikCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, istasyonMerkez.x, istasyonMerkez.y) / pikselPerCm;
-      if (istasyonUzaklikCm < 25) {
-        sarjBilgi.innerText = `Şarj İstasyonu: BÖLGEDE (${istasyonUzaklikCm.toFixed(0)} cm)`;
-        sarjBilgi.style.color = "#00e676";
-      } else {
-        sarjBilgi.innerText = `Şarj İstasyonu: Uzakta (${istasyonUzaklikCm.toFixed(0)} cm)`;
-        sarjBilgi.style.color = "#aaa";
+      mesafeBilgi.innerText = `Mesafe: ${anlikMesafeCm.toFixed(1)} cm`;
+      mesafeBilgi.style.color = (anlikMesafeCm >= 80 && anlikMesafeCm <= 120) ? "#00e676" : "#ffeb3b";
+
+      const simdi = Date.now();
+      if (simdi - sonYonZamani >= 300) {
+        const farkX = anlikRobot.x - sonYonX;
+        if (farkX > 6) durumBilgi.innerText = "Yön: Sağa / İleri hareket ediyor";
+        else if (farkX < -6) durumBilgi.innerText = "Yön: Sola / Geri hareket ediyor";
+        else durumBilgi.innerText = "Durum: Sabit duruyor";
+        sonYonX = anlikRobot.x;
+        sonYonZamani = simdi;
       }
-    } else {
-      sarjBilgi.innerText = "Şarj İstasyonu: Görünmüyor";
-      sarjBilgi.style.color = "#aaa";
+
+      // Kutu düşme kontrolü
+      if (baslangicKutuFarkY !== null && anlikKutu) {
+        const asagiKaymaCm = ((anlikKutu.y - anlikRobot.y) - baslangicKutuFarkY) / pikselPerCm;
+        const yatayKaymaCm = Math.abs((anlikKutu.x - anlikRobot.x) - baslangicKutuFarkX) / pikselPerCm;
+
+        if (asagiKaymaCm > DUSME_ASAGI_CM || yatayKaymaCm > DUSME_YATAY_CM) {
+          kutuDustu = true;
+          kutuBilgi.innerText = "İlaç Kutusu: DÜŞTÜ!";
+          kutuBilgi.style.color = "#ff5252";
+          testiSonlandir("İlaç Kutusu Düştü"); // Anında testi KALDI olarak bitir
+          requestAnimationFrame(kareIsleme);
+          return;
+        } else {
+          kutuBilgi.innerText = "İlaç Kutusu: Paralel & Güvende";
+          kutuBilgi.style.color = "#00e676";
+        }
+      }
+
+      // Şarj istasyonu kontrolü
+      if (istasyonMerkez) {
+        const istasyonUzaklikCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, istasyonMerkez.x, istasyonMerkez.y) / pikselPerCm;
+        if (istasyonUzaklikCm < SARJ_BOLGE_CM) {
+          istasyonaUlasti = true;
+          sarjBilgi.innerText = `Şarj İstasyonu: BÖLGEDE (${istasyonUzaklikCm.toFixed(0)} cm)`;
+          sarjBilgi.style.color = "#00e676";
+        } else {
+          sarjBilgi.innerText = `Şarj İstasyonu: Uzakta (${istasyonUzaklikCm.toFixed(0)} cm)`;
+          sarjBilgi.style.color = "#aaa";
+        }
+      }
     }
   }
 
