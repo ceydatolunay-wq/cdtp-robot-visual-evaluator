@@ -2,6 +2,10 @@ const video = document.getElementById("kamera");
 const canvas = document.getElementById("tuval");
 const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
+const wsUrlInput = document.getElementById("wsUrl");
+const wsBaglanBtn = document.getElementById("wsBaglanBtn");
+const telemetriBilgi = document.getElementById("telemetriBilgi");
+
 const gorevSec = document.getElementById("gorevSec");
 const bilgi = document.getElementById("bilgi");
 const sureBilgi = document.getElementById("sureBilgi");
@@ -12,12 +16,13 @@ const sarjBilgi = document.getElementById("sarjBilgi");
 const sonucKutusu = document.getElementById("sonucKutusu");
 const baslatBtn = document.getElementById("baslatBtn");
 const bitirBtn = document.getElementById("bitirBtn");
+const raporBtn = document.getElementById("raporBtn");
 
-// --- AYARLANABİLİR EŞİK DEĞERLERİ (Gerçek robota göre buradan değiştirilir) ---
-const GERCEK_GENISLIK_CM = 8.5; // Mavi işaretleyicinin gerçek eni (cm)
-const DUSME_ASAGI_CM = 6.0;     // Kutu başlangıca göre kaç cm aşağı inerse düştü sayılsın
-const DUSME_YATAY_CM = 12.0;    // Kutu robottan yatayda kaç cm ayrılırsa düştü sayılsın
-const SARJ_BOLGE_CM = 25.0;     // Robot ile istasyon arası kaç cm altına inerse bölgede sayılsın
+// --- AYARLANABİLİR EŞİK DEĞERLERİ ---
+const GERCEK_GENISLIK_CM = 10.0; // Mavi kağıdın gerçek eni (cm)
+const DUSME_ASAGI_CM = 6.0;
+const DUSME_YATAY_CM = 12.0;
+const SARJ_BOLGE_CM = 25.0;
 const GRID_BOYUTU = 10;
 
 let testAktif = false;
@@ -29,7 +34,10 @@ let pikselPerCm = null;
 // Test istatistikleri
 let anlikMesafeCm = 0;
 let maxMesafeCm = 0;
+let maxEgim = 0;
 let istasyonaUlasti = false;
+let sarjDogrulandi = false;
+let sonRaporMetni = "";
 
 let baslangicKutuFarkX = null;
 let baslangicKutuFarkY = null;
@@ -45,7 +53,103 @@ let yumusakYesil = null;
 let anlikRobot = null, anlikGenislikPx = null;
 let anlikKutu = null;
 
-// Kamerayı başlat
+// --- WEBSOCKET (1 Hz TELEMETRİ) ---
+let ws = null;
+let wsBagli = false;
+let sonTelemetri = { seq: 0, tilt: 0, chg: 0, bat: 0, cmd: "-" };
+
+wsBaglanBtn.addEventListener("click", () => {
+  if (ws) ws.close();
+  const url = wsUrlInput.value.trim();
+  telemetriBilgi.innerText = "Bağlanılıyor: " + url;
+
+  try {
+    ws = new WebSocket(url);
+    ws.onopen = () => {
+      wsBagli = true;
+      telemetriBilgi.innerText = "Telemetri: Bağlandı (Veri bekleniyor...)";
+      telemetriBilgi.style.borderLeftColor = "#00e676";
+    };
+    ws.onmessage = (event) => {
+      try {
+        const veri = JSON.parse(event.data);
+        sonTelemetri = veri;
+        const sarjYazi = veri.chg === 1 ? "ŞARJ OLUYOR" : "Hayır";
+        telemetriBilgi.innerText = `Eğim: ${veri.tilt}° | Şarj: ${sarjYazi} | Pil: %${veri.bat} | Komut: ${veri.cmd} (#${veri.seq})`;
+
+        if (testAktif) {
+          if (Math.abs(veri.tilt) > maxEgim) maxEgim = Math.abs(veri.tilt);
+          if (veri.chg === 1) sarjDogrulandi = true;
+        }
+      } catch (e) {
+        telemetriBilgi.innerText = "Hatalı JSON: " + event.data;
+      }
+    };
+    ws.onerror = () => {
+      wsBagli = false;
+      telemetriBilgi.innerText = "Bağlantı hatası (HTTPS -> ws:// engeli veya yanlış IP/Port)";
+      telemetriBilgi.style.borderLeftColor = "#ff5252";
+    };
+    ws.onclose = () => {
+      wsBagli = false;
+      telemetriBilgi.style.borderLeftColor = "#ff9100";
+    };
+  } catch (err) {
+    telemetriBilgi.innerText = "WebSocket engellendi: " + err.message;
+  }
+});
+
+// --- VİDEO KAYIT (MediaRecorder) ---
+let mediaRecorder = null;
+let videoParcalari = [];
+
+function videoKaydiBaslat() {
+  videoParcalari = [];
+  try {
+    const stream = canvas.captureStream(15);
+    mediaRecorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data.size > 0) videoParcalari.push(e.data);
+    };
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(videoParcalari, { type: "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `robot_test_${gorevSec.value}_${Date.now()}.webm`;
+      a.click();
+    };
+    mediaRecorder.start();
+  } catch (e) {
+    console.log("Video kaydı desteklenmiyor:", e);
+  }
+}
+
+function videoKaydiDurdur() {
+  if (mediaRecorder && mediaRecorder.state !== "inactive") {
+    mediaRecorder.stop();
+  }
+}
+
+// --- SHA-256 ÖZET HESAPLAMA ---
+async function sha256Hesapla(metin) {
+  const veri = new TextEncoder().encode(metin);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", veri);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+raporBtn.addEventListener("click", () => {
+  const blob = new Blob([sonRaporMetni], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `robot_rapor_${gorevSec.value}_${Date.now()}.txt`;
+  a.click();
+});
+
+// --- KAMERAYI BAŞLAT ---
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then((stream) => {
     video.srcObject = stream;
@@ -73,7 +177,9 @@ baslatBtn.addEventListener("click", () => {
 
   anlikMesafeCm = 0;
   maxMesafeCm = 0;
+  maxEgim = Math.abs(sonTelemetri.tilt || 0);
   istasyonaUlasti = false;
+  sarjDogrulandi = (sonTelemetri.chg === 1);
   kutuDustu = false;
 
   if (anlikKutu) {
@@ -85,21 +191,21 @@ baslatBtn.addEventListener("click", () => {
   }
 
   sonucKutusu.style.display = "none";
+  raporBtn.style.display = "none";
   gorevSec.disabled = true;
   baslatBtn.disabled = true;
   bitirBtn.disabled = false;
   testAktif = true;
 
-  bilgi.innerText = `Test başladı! (1 cm ≈ ${pikselPerCm.toFixed(1)} px)`;
+  videoKaydiBaslat();
+  bilgi.innerText = `Kayıt & Test aktif! (1 cm ≈ ${pikselPerCm.toFixed(1)} px)`;
 });
 
-// --- TESTİ BİTİR VE DEĞERLENDİR ---
-bitirBtn.addEventListener("click", () => {
-  testiSonlandir();
-});
+bitirBtn.addEventListener("click", () => testiSonlandir());
 
-function testiSonlandir(otomatikSebep = null) {
+async function testiSonlandir(otomatikSebep = null) {
   testAktif = false;
+  videoKaydiDurdur();
   gorevSec.disabled = false;
   baslatBtn.disabled = false;
   bitirBtn.disabled = true;
@@ -113,7 +219,6 @@ function testiSonlandir(otomatikSebep = null) {
     gecti = false;
     mesaj = `KALDI (${otomatikSebep})`;
   } else if (gorev === "denge") {
-    // 30 sn (±2 sn tolerans) dengede kalma, kutu düşmeyecek, yerinden çok oynamayacak
     if (gecenSn >= 28 && !kutuDustu && maxMesafeCm < 25) {
       gecti = true;
       mesaj = `GEÇTİ (${gecenSn.toFixed(1)} sn denge)`;
@@ -121,7 +226,6 @@ function testiSonlandir(otomatikSebep = null) {
       mesaj = `KALDI (Süre: ${gecenSn.toFixed(1)} sn, Kayma: ${maxMesafeCm.toFixed(0)} cm)`;
     }
   } else if (gorev === "yonlendirme") {
-    // 80 - 120 cm arası hareket ve kutu düşmeyecek
     if (anlikMesafeCm >= 80 && anlikMesafeCm <= 120 && !kutuDustu) {
       gecti = true;
       mesaj = `GEÇTİ (${(anlikMesafeCm / 100).toFixed(2)} m)`;
@@ -129,27 +233,48 @@ function testiSonlandir(otomatikSebep = null) {
       mesaj = `KALDI (Mesafe: ${(anlikMesafeCm / 100).toFixed(2)} m, Hedef: 0.8-1.2 m)`;
     }
   } else if (gorev === "sarj") {
-    // TODO: Bluetooth (1 Hz) bağlandığında buraya '&& telemetriSarj === 1' eklenecek
-    if (istasyonaUlasti && !kutuDustu) {
+    const sarjOk = wsBagli ? sarjDogrulandi : true; // Telemetri bağlıysa chg=1 şart
+    if (istasyonaUlasti && sarjOk && !kutuDustu) {
       gecti = true;
-      mesaj = "GEÇTİ (İstasyon Bölgesi Doğrulandı)";
+      mesaj = wsBagli ? "GEÇTİ (Bölge + chg=1 Doğrulandı)" : "GEÇTİ (İstasyon Bölgesi - Çevrimdışı)";
     } else {
-      mesaj = "KALDI (İstasyona ulaşılamadı)";
+      mesaj = `KALDI (Bölge: ${istasyonaUlasti ? "OK" : "Yok"}, Şarj: ${sarjDogrulandi ? "OK" : "Yok"})`;
     }
   } else if (gorev === "tam") {
-    // Kutu düşmeden ~1m hareket + şarj istasyonuna ulaşma
-    if (!kutuDustu && maxMesafeCm >= 80 && istasyonaUlasti) {
+    const sarjOk = wsBagli ? sarjDogrulandi : true;
+    if (!kutuDustu && maxMesafeCm >= 80 && istasyonaUlasti && sarjOk) {
       gecti = true;
       mesaj = `GEÇTİ (Tam Görev - ${gecenSn.toFixed(1)} sn)`;
     } else {
-      mesaj = `KALDI (Max: ${maxMesafeCm.toFixed(0)} cm, İstasyon: ${istasyonaUlasti ? "Evet" : "Hayır"})`;
+      mesaj = `KALDI (Max: ${maxMesafeCm.toFixed(0)} cm, İstasyon: ${istasyonaUlasti ? "OK" : "Yok"})`;
     }
   }
 
   sonucKutusu.innerText = mesaj;
   sonucKutusu.className = gecti ? "gecti" : "kaldi";
   sonucKutusu.style.display = "block";
-  bilgi.innerText = "Test tamamlandı. Yeni test için 'Testi Başlat'a bas.";
+  bilgi.innerText = "Test bitti. Video indirildi, raporu aşağıdan indirebilirsin.";
+
+  // Değiştirilemez SHA-256 Rapor Oluştur
+  const raporGovde = [
+    "=== YTU CDTP MODUL D - TEST RAPORU ===",
+    `Tarih/Saat      : ${new Date().toLocaleString("tr-TR")}`,
+    `Gorev           : ${gorev.toUpperCase()}`,
+    `Sonuc           : ${mesaj}`,
+    `Sure            : ${gecenSn.toFixed(2)} sn`,
+    `Anlik Mesafe    : ${anlikMesafeCm.toFixed(1)} cm`,
+    `Maks Mesafe     : ${maxMesafeCm.toFixed(1)} cm`,
+    `Ilac Kutusu     : ${kutuDustu ? "DUSTU" : "GUVENDE"}`,
+    `Sarj Bolgesi    : ${istasyonaUlasti ? "ULASTI" : "ULASMADI"}`,
+    `Telemetri Bagli : ${wsBagli ? "EVET" : "HAYIR (Cevrimdisi)"}`,
+    `Maks Egim       : ${maxEgim.toFixed(2)} derece`,
+    `Sarj Verisi(chg): ${sarjDogrulandi ? "1 (Sarj Oldu)" : "0"}`,
+    `Son Pil (bat)   : %${sonTelemetri.bat}`
+  ].join("\n");
+
+  const imza = await sha256Hesapla(raporGovde);
+  sonRaporMetni = `${raporGovde}\n\nSHA-256 IMZA:\n${imza}\n`;
+  raporBtn.style.display = "block";
 }
 
 function mesafeHesapla(x1, y1, x2, y2) {
@@ -163,7 +288,6 @@ function rgbToHsv(r, g, b) {
   let h = 0;
   const s = max === 0 ? 0 : d / max;
   const v = max;
-
   if (d !== 0) {
     if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
     else if (max === g) h = ((b - r) / d + 2) * 60;
@@ -173,9 +297,7 @@ function rgbToHsv(r, g, b) {
 }
 
 function gridKutuBul(grid, cols, rows, minHucrePikseli) {
-  let minC = cols, maxC = -1, minR = rows, maxR = -1;
-  let gecerliHucre = 0;
-
+  let minC = cols, maxC = -1, minR = rows, maxR = -1, gecerliHucre = 0;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       if (grid[r * cols + c] >= minHucrePikseli) {
@@ -188,7 +310,6 @@ function gridKutuBul(grid, cols, rows, minHucrePikseli) {
     }
   }
   if (gecerliHucre < 2) return null;
-
   return {
     minX: minC * GRID_BOYUTU,
     maxX: (maxC + 1) * GRID_BOYUTU,
@@ -305,12 +426,10 @@ function kareIsleme() {
     }
   }
 
-  // --- TEST AKTİFSE CANLI ÖLÇÜM ---
   if (testAktif) {
     const gecenSn = (Date.now() - baslangicZamani) / 1000;
     sureBilgi.innerText = `Süre: ${gecenSn.toFixed(1)} sn`;
 
-    // Statik Denge görevi 30 saniye dolunca otomatik değerlendirilir
     if (gorevSec.value === "denge" && gecenSn >= 30.0) {
       testiSonlandir();
       requestAnimationFrame(kareIsleme);
@@ -339,7 +458,6 @@ function kareIsleme() {
         sonYonZamani = simdi;
       }
 
-      // Kutu düşme kontrolü
       if (baslangicKutuFarkY !== null && anlikKutu) {
         const asagiKaymaCm = ((anlikKutu.y - anlikRobot.y) - baslangicKutuFarkY) / pikselPerCm;
         const yatayKaymaCm = Math.abs((anlikKutu.x - anlikRobot.x) - baslangicKutuFarkX) / pikselPerCm;
@@ -348,7 +466,7 @@ function kareIsleme() {
           kutuDustu = true;
           kutuBilgi.innerText = "İlaç Kutusu: DÜŞTÜ!";
           kutuBilgi.style.color = "#ff5252";
-          testiSonlandir("İlaç Kutusu Düştü"); // Anında testi KALDI olarak bitir
+          testiSonlandir("İlaç Kutusu Düştü");
           requestAnimationFrame(kareIsleme);
           return;
         } else {
@@ -357,7 +475,6 @@ function kareIsleme() {
         }
       }
 
-      // Şarj istasyonu kontrolü
       if (istasyonMerkez) {
         const istasyonUzaklikCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, istasyonMerkez.x, istasyonMerkez.y) / pikselPerCm;
         if (istasyonUzaklikCm < SARJ_BOLGE_CM) {
