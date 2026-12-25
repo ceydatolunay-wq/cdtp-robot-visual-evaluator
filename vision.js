@@ -23,8 +23,8 @@ const GERCEK_GENISLIK_CM = 14.5; // Robottaki KIRMIZI kağıdın yatay uzunluğu
 const DUSME_ASAGI_CM = 6.0;      // Başlangıca göre aşağı kayma eşiği
 const DUSME_YATAY_CM = 12.0;     // Başlangıca göre yatay ayrılma eşiği
 const KUTU_MAX_MESAFE_CM = 10.0; // Robot ve kutu merkezleri arası maks mesafe (cm)
-const SARJ_YANASMA_CM = 10.0;    // Şarj olabilir eşiği (< 10 cm)
-const SARJ_BOLGE_CM = 20.0;      // Yaklaşma bölgesi eşiği (< 25 cm)
+const SARJ_YANASMA_CM = 15.0;    // Şarj olabilir eşiği (< 15 cm)
+const SARJ_BOLGE_CM = 20.0;      // Yaklaşma bölgesi eşiği (< 20 cm)
 const GRID_BOYUTU = 10;
 
 let testAktif = false;
