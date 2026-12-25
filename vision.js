@@ -20,9 +20,11 @@ const raporBtn = document.getElementById("raporBtn");
 
 // --- AYARLANABİLİR EŞİK DEĞERLERİ ---
 const GERCEK_GENISLIK_CM = 14.5; // Robottaki KIRMIZI kağıdın yatay uzunluğu (cm)
-const DUSME_ASAGI_CM = 6.0;
-const DUSME_YATAY_CM = 12.0;
-const SARJ_BOLGE_CM = 25.0;
+const DUSME_ASAGI_CM = 6.0;      // Başlangıca göre aşağı kayma eşiği
+const DUSME_YATAY_CM = 12.0;     // Başlangıca göre yatay ayrılma eşiği
+const KUTU_MAX_MESAFE_CM = 10.0; // Robot ve kutu merkezleri arası maks mesafe (cm)
+const SARJ_YANASMA_CM = 10.0;    // Şarj olabilir eşiği (< 10 cm)
+const SARJ_BOLGE_CM = 20.0;      // Yaklaşma bölgesi eşiği (< 25 cm)
 const GRID_BOYUTU = 10;
 
 let testAktif = false;
@@ -460,26 +462,30 @@ function kareIsleme() {
       if (baslangicKutuFarkY !== null && anlikKutu) {
         const asagiKaymaCm = ((anlikKutu.y - anlikRobot.y) - baslangicKutuFarkY) / pikselPerCm;
         const yatayKaymaCm = Math.abs((anlikKutu.x - anlikRobot.x) - baslangicKutuFarkX) / pikselPerCm;
+        const kutuMesafeCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, anlikKutu.x, anlikKutu.y) / pikselPerCm;
 
-        if (asagiKaymaCm > DUSME_ASAGI_CM || yatayKaymaCm > DUSME_YATAY_CM) {
+        if (asagiKaymaCm > DUSME_ASAGI_CM || yatayKaymaCm > DUSME_YATAY_CM || kutuMesafeCm > KUTU_MAX_MESAFE_CM) {
           kutuDustu = true;
-          kutuBilgi.innerText = "İlaç Kutusu: DÜŞTÜ!";
+          kutuBilgi.innerText = `İlaç Kutusu: DÜŞTÜ! (Mesafe: ${kutuMesafeCm.toFixed(1)} cm)`;
           kutuBilgi.style.color = "#ff5252";
           testiSonlandir("İlaç Kutusu Düştü");
           requestAnimationFrame(kareIsleme);
           return;
         } else {
-          kutuBilgi.innerText = "İlaç Kutusu: Paralel & Güvende";
+          kutuBilgi.innerText = `İlaç Kutusu: Paralel & Güvende (${kutuMesafeCm.toFixed(1)} cm)`;
           kutuBilgi.style.color = "#00e676";
         }
       }
 
       if (istasyonMerkez) {
         const istasyonUzaklikCm = mesafeHesapla(anlikRobot.x, anlikRobot.y, istasyonMerkez.x, istasyonMerkez.y) / pikselPerCm;
-        if (istasyonUzaklikCm < SARJ_BOLGE_CM) {
+        if (istasyonUzaklikCm < SARJ_YANASMA_CM) {
           istasyonaUlasti = true;
-          sarjBilgi.innerText = `Şarj İstasyonu: BÖLGEDE (${istasyonUzaklikCm.toFixed(0)} cm)`;
+          sarjBilgi.innerText = `Şarj İstasyonu: YANAŞTI - Şarj Olabilir (${istasyonUzaklikCm.toFixed(1)} cm)`;
           sarjBilgi.style.color = "#00e676";
+        } else if (istasyonUzaklikCm < SARJ_BOLGE_CM) {
+          sarjBilgi.innerText = `Şarj İstasyonu: Yaklaşıyor (${istasyonUzaklikCm.toFixed(1)} cm)`;
+          sarjBilgi.style.color = "#ffeb3b";
         } else {
           sarjBilgi.innerText = `Şarj İstasyonu: Uzakta (${istasyonUzaklikCm.toFixed(0)} cm)`;
           sarjBilgi.style.color = "#aaa";
