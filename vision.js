@@ -450,10 +450,10 @@ function kareIsleme() {
       mesafeBilgi.style.color = (anlikMesafeCm >= 80 && anlikMesafeCm <= 120) ? "#00e676" : "#ffeb3b";
 
       const simdi = Date.now();
-      if (simdi - sonYonZamani >= 300) {
+      if (simdi - sonYonZamani >= 500) {
         const farkX = anlikRobot.x - sonYonX;
-        if (farkX > 6) durumBilgi.innerText = "Yön: Sağa / İleri hareket ediyor";
-        else if (farkX < -6) durumBilgi.innerText = "Yön: Sola / Geri hareket ediyor";
+        if (farkX > 2) durumBilgi.innerText = "Yön: Sağa / İleri hareket ediyor";
+        else if (farkX < -2) durumBilgi.innerText = "Yön: Sola / Geri hareket ediyor";
         else durumBilgi.innerText = "Durum: Sabit duruyor";
         sonYonX = anlikRobot.x;
         sonYonZamani = simdi;
