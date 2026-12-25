@@ -19,7 +19,7 @@ const bitirBtn = document.getElementById("bitirBtn");
 const raporBtn = document.getElementById("raporBtn");
 
 // --- AYARLANABİLİR EŞİK DEĞERLERİ ---
-const GERCEK_GENISLIK_CM = 10.0; // Mavi kağıdın gerçek eni (cm)
+const GERCEK_GENISLIK_CM = 14.5; // Robottaki KIRMIZI kağıdın yatay uzunluğu (cm)
 const DUSME_ASAGI_CM = 6.0;
 const DUSME_YATAY_CM = 12.0;
 const SARJ_BOLGE_CM = 25.0;
@@ -46,9 +46,9 @@ let kutuDustu = false;
 let sonYonX = null;
 let sonYonZamani = 0;
 
-let yumusakMavi = null;
-let yumusakKirmizi = null;
-let yumusakYesil = null;
+let yumusakKirmizi = null; // Robot
+let yumusakMavi = null;    // İlaç Kutusu
+let yumusakYesil = null;   // Şarj İstasyonu
 
 let anlikRobot = null, anlikGenislikPx = null;
 let anlikKutu = null;
@@ -164,7 +164,7 @@ navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
 // --- TESTİ BAŞLAT ---
 baslatBtn.addEventListener("click", () => {
   if (!anlikRobot || anlikGenislikPx < 10) {
-    bilgi.innerText = "Önce kameraya mavi nesneyi (robotu) göster!";
+    bilgi.innerText = "Önce kameraya KIRMIZI robotu göster!";
     return;
   }
 
@@ -198,7 +198,7 @@ baslatBtn.addEventListener("click", () => {
   testAktif = true;
 
   videoKaydiBaslat();
-  bilgi.innerText = `Kayıt & Test aktif! (1 cm ≈ ${pikselPerCm.toFixed(1)} px)`;
+  bilgi.innerText = `Kayıt & Test aktif! (14.5 cm -> 1 cm ≈ ${pikselPerCm.toFixed(1)} px)`;
 });
 
 bitirBtn.addEventListener("click", () => testiSonlandir());
@@ -233,7 +233,7 @@ async function testiSonlandir(otomatikSebep = null) {
       mesaj = `KALDI (Mesafe: ${(anlikMesafeCm / 100).toFixed(2)} m, Hedef: 0.8-1.2 m)`;
     }
   } else if (gorev === "sarj") {
-    const sarjOk = wsBagli ? sarjDogrulandi : true; // Telemetri bağlıysa chg=1 şart
+    const sarjOk = wsBagli ? sarjDogrulandi : true;
     if (istasyonaUlasti && sarjOk && !kutuDustu) {
       gecti = true;
       mesaj = wsBagli ? "GEÇTİ (Bölge + chg=1 Doğrulandı)" : "GEÇTİ (İstasyon Bölgesi - Çevrimdışı)";
@@ -255,7 +255,6 @@ async function testiSonlandir(otomatikSebep = null) {
   sonucKutusu.style.display = "block";
   bilgi.innerText = "Test bitti. Video indirildi, raporu aşağıdan indirebilirsin.";
 
-  // Değiştirilemez SHA-256 Rapor Oluştur
   const raporGovde = [
     "=== YTU CDTP MODUL D - TEST RAPORU ===",
     `Tarih/Saat      : ${new Date().toLocaleString("tr-TR")}`,
@@ -279,21 +278,6 @@ async function testiSonlandir(otomatikSebep = null) {
 
 function mesafeHesapla(x1, y1, x2, y2) {
   return Math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2);
-}
-
-function rgbToHsv(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const d = max - min;
-  let h = 0;
-  const s = max === 0 ? 0 : d / max;
-  const v = max;
-  if (d !== 0) {
-    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
-    else if (max === g) h = ((b - r) / d + 2) * 60;
-    else h = ((r - g) / d + 4) * 60;
-  }
-  return { h, s, v };
 }
 
 function gridKutuBul(grid, cols, rows, minHucrePikseli) {
@@ -350,63 +334,77 @@ function kareIsleme() {
   const cols = Math.ceil(canvas.width / GRID_BOYUTU);
   const rows = Math.ceil(canvas.height / GRID_BOYUTU);
 
-  const maviGrid = new Uint16Array(cols * rows);
   const kirmiziGrid = new Uint16Array(cols * rows);
+  const maviGrid = new Uint16Array(cols * rows);
   const yesilGrid = new Uint16Array(cols * rows);
 
   for (let i = 0; i < data.length; i += 4) {
-    const { h, s, v } = rgbToHsv(data[i], data[i + 1], data[i + 2]);
-    if (v < 0.25 || s < 0.40) continue;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
 
     const idx = i / 4;
     const x = idx % canvas.width;
     const y = Math.floor(idx / canvas.width);
     const cellIdx = Math.floor(y / GRID_BOYUTU) * cols + Math.floor(x / GRID_BOYUTU);
 
-    if (h >= 205 && h <= 250 && s > 0.45) maviGrid[cellIdx]++;
-    else if ((h <= 10 || h >= 345) && s > 0.55) kirmiziGrid[cellIdx]++;
-    else if (h >= 85 && h <= 145 && s > 0.40) yesilGrid[cellIdx]++;
+    // SAF RGB BASKINLIK FİLTRELERİ (Canlı ana renk kartonlar için)
+    // 1. KIRMIZI (Robot): R diğer iki kanalın en az 1.6 katı ve yeterince parlak
+    if (r > 110 && r > g * 1.6 && r > b * 1.6) {
+      kirmiziGrid[cellIdx]++;
+    }
+    // 2. MAVİ (İlaç Kutusu): B diğer iki kanaldan belirgin yüksek
+    else if (b > 95 && b > r * 1.5 && b > g * 1.3) {
+      maviGrid[cellIdx]++;
+    }
+    // 3. YEŞİL (Şarj İstasyonu): G diğer iki kanaldan belirgin yüksek
+    else if (g > 90 && g > r * 1.35 && g > b * 1.35) {
+      yesilGrid[cellIdx]++;
+    }
   }
 
-  yumusakMavi = kutuYumusat(yumusakMavi, gridKutuBul(maviGrid, cols, rows, 18));
-  yumusakKirmizi = kutuYumusat(yumusakKirmizi, gridKutuBul(kirmiziGrid, cols, rows, 15));
+  yumusakKirmizi = kutuYumusat(yumusakKirmizi, gridKutuBul(kirmiziGrid, cols, rows, 18));
+  yumusakMavi = kutuYumusat(yumusakMavi, gridKutuBul(maviGrid, cols, rows, 15));
   yumusakYesil = kutuYumusat(yumusakYesil, gridKutuBul(yesilGrid, cols, rows, 18));
 
   let istasyonMerkez = null;
 
-  if (yumusakMavi) {
+  // --- 1. ROBOT (KIRMIZI) ---
+  if (yumusakKirmizi) {
     anlikRobot = {
-      x: Math.round((yumusakMavi.minX + yumusakMavi.maxX) / 2),
-      y: Math.round((yumusakMavi.minY + yumusakMavi.maxY) / 2)
+      x: Math.round((yumusakKirmizi.minX + yumusakKirmizi.maxX) / 2),
+      y: Math.round((yumusakKirmizi.minY + yumusakKirmizi.maxY) / 2)
     };
-    anlikGenislikPx = yumusakMavi.maxX - yumusakMavi.minX;
-    ctx.strokeStyle = "#2979ff";
+    anlikGenislikPx = yumusakKirmizi.maxX - yumusakKirmizi.minX;
+    ctx.strokeStyle = "#ff1744";
     ctx.lineWidth = 3;
-    ctx.strokeRect(yumusakMavi.minX, yumusakMavi.minY, anlikGenislikPx, yumusakMavi.maxY - yumusakMavi.minY);
+    ctx.strokeRect(yumusakKirmizi.minX, yumusakKirmizi.minY, anlikGenislikPx, yumusakKirmizi.maxY - yumusakKirmizi.minY);
   } else {
     anlikRobot = null;
   }
 
-  if (yumusakKirmizi) {
+  // --- 2. İLAÇ KUTUSU (MAVİ) ---
+  if (yumusakMavi) {
     anlikKutu = {
-      x: Math.round((yumusakKirmizi.minX + yumusakKirmizi.maxX) / 2),
-      y: Math.round((yumusakKirmizi.minY + yumusakKirmizi.maxY) / 2)
+      x: Math.round((yumusakMavi.minX + yumusakMavi.maxX) / 2),
+      y: Math.round((yumusakMavi.minY + yumusakMavi.maxY) / 2)
     };
-    ctx.strokeStyle = "#ff1744";
+    ctx.strokeStyle = "#2979ff";
     ctx.lineWidth = 3;
-    ctx.strokeRect(yumusakKirmizi.minX, yumusakKirmizi.minY, yumusakKirmizi.maxX - yumusakKirmizi.minX, yumusakKirmizi.maxY - yumusakKirmizi.minY);
+    ctx.strokeRect(yumusakMavi.minX, yumusakMavi.minY, yumusakMavi.maxX - yumusakMavi.minX, yumusakMavi.maxY - yumusakMavi.minY);
     if (!testAktif) {
-      kutuBilgi.innerText = "İlaç Kutusu (Kırmızı): Görüldü!";
-      kutuBilgi.style.color = "#ff5252";
+      kutuBilgi.innerText = "İlaç Kutusu (Mavi): Görüldü!";
+      kutuBilgi.style.color = "#2979ff";
     }
   } else {
     anlikKutu = null;
     if (!testAktif) {
-      kutuBilgi.innerText = "İlaç Kutusu (Kırmızı): Aranıyor...";
+      kutuBilgi.innerText = "İlaç Kutusu (Mavi): Aranıyor...";
       kutuBilgi.style.color = "#aaa";
     }
   }
 
+  // --- 3. ŞARJ İSTASYONU (YEŞİL) ---
   if (yumusakYesil) {
     istasyonMerkez = {
       x: Math.round((yumusakYesil.minX + yumusakYesil.maxX) / 2),
@@ -426,6 +424,7 @@ function kareIsleme() {
     }
   }
 
+  // --- TEST AKTİFSE CANLI ÖLÇÜM ---
   if (testAktif) {
     const gecenSn = (Date.now() - baslangicZamani) / 1000;
     sureBilgi.innerText = `Süre: ${gecenSn.toFixed(1)} sn`;
